@@ -1,0 +1,391 @@
+{
+  "name": "n8n-weather",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Input and Trigger \nExecutes daily at a fixed time (default city: Minneapolis; executes at 12AM daily). ",
+        "height": 320,
+        "width": 336,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1024,
+        256
+      ],
+      "id": "f180a6b3-aaba-4cc5-8fec-2355aacfbca6",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Forecast Retrieval\nRuns weather API via HTTP request.",
+        "height": 320,
+        "width": 272,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -640,
+        256
+      ],
+      "typeVersion": 1,
+      "id": "9f3220d3-f706-47a5-828c-551ba2e6e221",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Prepare Data\n\nTransform data for the database storage  and formatting.",
+        "height": 288,
+        "width": 368
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -352,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "6ad8fcab-5a48-49cb-9564-2d4844138ea5",
+      "name": "Sticky Note6"
+    },
+    {
+      "parameters": {
+        "url": "http://api.weatherapi.com/v1/forecast.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.city }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -560,
+        384
+      ],
+      "id": "68a944b6-1ed0-471b-8dba-daf4fb781486",
+      "name": "Daily Weather Forecast",
+      "retryOnFail": true,
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "91sw7GhTGcSSv2AV",
+          "name": "Query Auth account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const day = item.json.forecast.forecastday[0].day;\n\n  return {\n    run_at: $now,\n    date: $today.toFormat('MM/dd/yyyy'),\n    city: item.json.location.name,\n    temperature_unit: 'Imperial', \n    avg_temperature: day.avgtemp_f,\n    min_temperature: day.mintemp_f,\n    max_temperature: day.maxtemp_f,\n    condition: day.condition.text,\n    humidity: day.avghumidity,\n    wind_speed: day.maxwind_mph,\n    wind_speed_unit: \"mph\",\n    uv: day.uv,\n    precipitation: day.totalprecip_mm,\n    snow_chance: day.daily_chance_of_snow\n};\n});\n\n\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -304,
+        288
+      ],
+      "id": "af5b71aa-ff47-4863-aba6-31998e215d27",
+      "name": "Parse API Response"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "264829c9-ddae-465c-a56f-fdb03c02cad6",
+              "name": "city",
+              "value": "Minneapolis",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -800,
+        384
+      ],
+      "id": "68ceb976-5c50-4a48-9f64-98d962d368cc",
+      "name": "Change City"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.all()[0].json;\n\nconst alertRules = [\n  // Weather\n  { label: 'Rain alert', condition: data.precipitation === 1 },\n  { label: 'Snow alert', condition: data.snow_chance === 1 },\n  { label: 'High wind alert', condition: data.wind_speed >= 25 },\n  { label: 'Heat alert', condition: data.max_temperature >= 95 },\n  { label: 'Frost alert', condition: data.min_temperature <= 32 },\n\n  // UV\n  { label: 'High UV alert', condition: data.uv >= 6 && data.uv < 8 },\n  { label: 'Very high UV alert', condition: data.uv >= 8 && data.uv < 11 },\n  { label: 'Extreme UV alert', condition: data.uv >= 11 },\n];\n\n// Build alert string\nconst alert_type = alertRules\n  .filter(rule => rule.condition)\n  .map(rule => rule.label)\n  .join(', ');\n\n// Return normalized output\nreturn {\n  json: {\n    ...data,\n    alert_type,\n    raw_response: {\n      ...data,\n      alert_type,\n    },\n  },\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -128,
+        288
+      ],
+      "id": "075f1a1c-ad6d-470a-b26c-6765c3a67fc1",
+      "name": "Alert Message"
+    },
+    {
+      "parameters": {
+        "html": "<!DOCTYPE html>\n\n<div style=\"font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px;\">\n\n  <h2 style=\"margin-bottom: 5px;\">\n    Weather Alert for {{ $(\"Alert Message\").first().json.city }}\n  </h2>\n\n  <p style=\"margin-top: 0; color: #666;\">\n    📅 {{ $(\"Alert Message\").first().json.date }}\n  </p>\n\n  <div style=\"padding: 12px; background-color: #fff3cd; border-left: 5px solid #ffc107; margin: 16px 0;\">\n    <strong>⚠ Alert:</strong> {{ $(\"Alert Message\").first().json.alert_type }}\n  </div>\n\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">🌡 Avg Temperature</td>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">\n        <strong>\n          {{ $(\"Alert Message\").first().json.avg_temperature }}°F\n        </strong>\n      </td>\n    </tr>\n\n    <tr>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">⬇ Min / ⬆ Max</td>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">\n        {{ $(\"Alert Message\").first().json.min_temperature }}°F /\n        {{ $(\"Alert Message\").first().json.max_temperature }}°F\n      </td>\n    </tr>\n\n    <tr>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\"> 🌤 Condition</td>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">\n        {{ $(\"Alert Message\").first().json.condition }}\n      </td>\n    </tr>\n\n    <tr>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">💧 Humidity</td>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">\n        {{ $(\"Alert Message\").first().json.humidity }}%\n      </td>\n    </tr>\n\n    <tr>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">💨 Wind</td>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">\n        {{ $(\"Alert Message\").first().json.wind_speed }}\n        {{ $(\"Alert Message\").first().json.wind_speed_unit }}\n      </td>\n    </tr>\n\n    <tr>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">☀ UV Index</td>\n      <td style=\"padding: 8px; border-bottom: 1px solid #eee;\">\n        {{ $(\"Alert Message\").first().json.uv }}\n      </td>\n    </tr>\n\n    <tr>\n      <td style=\"padding: 8px;\">🌧 Precipitation / ❄ Snow Chance</td>\n      <td style=\"padding: 8px;\">\n        {{ $(\"Alert Message\").first().json.precipitation }}% /\n        {{ $(\"Alert Message\").first().json.snow_chance }}%\n      </td>\n    </tr>\n  </table>\n\n  <p style=\"margin-top: 20px; font-size: 12px; color: #888;\">\n    Generated at {{ $(\"Alert Message\").first().json.run_at }}\n  </p>\n\n</div>\n"
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        416
+      ],
+      "id": "02e87f9b-5551-4126-a328-cc88687958f5",
+      "name": "Format Message"
+    },
+    {
+      "parameters": {
+        "tableId": "weather_logs",
+        "dataToSend": "=autoMapInputData",
+        "inputsToIgnore": "date"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        96,
+        96
+      ],
+      "id": "0e6e6db9-57a4-44bb-abbb-9a16745c7534",
+      "name": "Store in Database",
+      "credentials": {
+        "supabaseApi": {
+          "id": "xc8F3puDSxmT2OLl",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {}
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -992,
+        384
+      ],
+      "id": "32a38bfc-4e00-4edd-8575-63921f1f427a",
+      "name": "Schedule Trigger",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "sendTo": "chehjh03@gmail.com",
+        "subject": "=Daily Weather for {{ $('Alert Message').item.json.city }} - {{ $('Alert Message').item.json.date }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        272,
+        416
+      ],
+      "id": "1661e4f6-c172-4596-808e-3b01af15a715",
+      "name": "Send Email",
+      "webhookId": "702cdbe3-2cc3-4f1e-bc03-b1fe61cae94e",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "0GxufMtEbqIFhsb4",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Delivery\n\nFormat the message in HTML and send it to the recipient(s).",
+        "height": 464,
+        "width": 368,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        48,
+        288
+      ],
+      "typeVersion": 1,
+      "id": "b335d2a0-b597-4233-8d1e-12f2fa133203",
+      "name": "Sticky Note7"
+    },
+    {
+      "parameters": {
+        "sendTo": "chehjh03@gmail.com",
+        "subject": "Error ",
+        "message": "=<div style=\"font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px;\">\n\n  <p>Hi,</p>\n\n  <p>\n    Your <strong>daily weather update workflow</strong> for\n    <strong>{{ $json.city }}</strong> has <span style=\"color: #c0392b;\"><strong>failed</strong></span>.\n  </p>\n\n  <div style=\"padding: 12px; background-color: #fdecea; border-left: 5px solid #e74c3c; margin: 16px 0;\">\n    <strong>⚠ Error Summary</strong>\n    <ul style=\"margin: 8px 0 0 18px; padding: 0;\">\n      <li>\n        <strong>Status code:</strong>\n        {{ $json.error.status }} – {{ $json.error.code }}\n      </li>\n      <li>\n        <strong>Error type:</strong>\n        {{ $json.error.name }}\n      </li>\n      <li>\n  <strong>Message:</strong>\n  {{\n    (() => {\n      try {\n        // Extract JSON substring after the first \"-\"\n        const jsonPart = $json.error.message.split('-').slice(1).join('-').trim();\n        // Remove outer quotes if present\n        let msg = jsonPart;\n        if (msg.startsWith('\"') && msg.endsWith('\"')) {\n          msg = msg.slice(1, -1);\n        }\n        // Unescape inner quotes\n        msg = msg.replace(/\\\\\"/g, '\"');\n        // Parse the inner JSON\n        const inner = JSON.parse(msg);\n        return inner.error.message;\n      } catch (e) {\n        return $json.error.message;\n      }\n    })()\n  }}\n</li>\n    </ul>\n  </div>\n\n  <details style=\"margin-top: 12px;\">\n    <summary style=\"cursor: pointer; font-weight: bold;\">\n      🔍 Technical details (stack trace)\n    </summary>\n    <pre style=\"background-color: #f6f8fa; padding: 12px; overflow-x: auto; font-size: 12px; white-space: pre-wrap;\">\n{{ $json.error.stack }}\n    </pre>\n  </details>\n\n  <p style=\"margin-top: 20px; font-size: 12px; color: #888;\">\n    This message was generated automatically by your n8n workflow.\n  </p>\n\n</div>\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -320,
+        608
+      ],
+      "id": "27cbd5c7-6d07-4ae8-8fdd-9a6046173cac",
+      "name": "Error Message",
+      "webhookId": "73ba1d55-c66a-442f-acfc-c300e627eed1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "0GxufMtEbqIFhsb4",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "##  Storage\n\nStore parsed JSON in Supabase database.\n",
+        "height": 288,
+        "width": 368,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        48,
+        -32
+      ],
+      "typeVersion": 1,
+      "id": "8a895364-d891-4c0b-ae7f-dfe05c4cc935",
+      "name": "Sticky Note8"
+    },
+    {
+      "parameters": {
+        "content": "## Error Notification\n\nAfter 3 retries failed, send the error message to recipient to debug workflow",
+        "height": 304,
+        "width": 368,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -352,
+        480
+      ],
+      "typeVersion": 1,
+      "id": "17ed32af-4d15-48de-847e-aa1fa473229b",
+      "name": "Sticky Note9"
+    }
+  ],
+  "pinData": {
+    "Schedule Trigger": [
+      {
+        "json": {
+          "city": "Minneapolis"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Daily Weather Forecast": {
+      "main": [
+        [
+          {
+            "node": "Parse API Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse API Response": {
+      "main": [
+        [
+          {
+            "node": "Alert Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Change City": {
+      "main": [
+        [
+          {
+            "node": "Daily Weather Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Message": {
+      "main": [
+        [
+          {
+            "node": "Store in Database",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Format Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Message": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Change City",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "America/Chicago",
+    "callerPolicy": "workflowsFromSameOwner",
+    "executionTimeout": -1,
+    "errorWorkflow": "Q87wklQpFGfykMZI"
+  },
+  "versionId": "9fa5fdae-33fa-45c6-b513-48dd4f5c208f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ed4fd71f2f1ac0038c1f029f3cb71c7b4b1b37ee7b9c0dc7395c1aa3e6396567"
+  },
+  "id": "pYV0j7yLzkVjnSa8",
+  "tags": []
+}
